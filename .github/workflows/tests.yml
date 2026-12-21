@@ -11,11 +11,11 @@ jobs:
     env:
       BLENDER: blender-5.0.1-linux-x64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Blender
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.BLENDER }}
           key: ${{ env.BLENDER }}
