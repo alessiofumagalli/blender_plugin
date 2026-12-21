@@ -195,6 +195,18 @@ These plugins are tested for **Blender v 5.0 and later**.
 
 For more information about Blender, visit [https://www.blender.org](https://www.blender.org)
 
+## Tests
+
+The tests in `tests/` load the plug-ins from `plugins/` in a headless Blender and check the evaluated
+geometry against the formulas of the course (expression parsers, Bezier curves, connection handles,
+matrices, surfaces, planes, arrows):
+
+```bash
+blender -b --factory-startup --python-exit-code 1 --python tests/run_tests.py
+```
+
+They run on GitHub Actions for every push to `main` and every pull request (`.github/workflows/tests.yml`).
+
 ## License
 
 See the [LICENSE](LICENSE) file for details.
