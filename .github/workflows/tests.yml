@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  blender:
+    runs-on: ubuntu-latest
+    env:
+      BLENDER: blender-5.0.1-linux-x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BLENDER }}
+          key: ${{ env.BLENDER }}
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: curl -fsSL https://download.blender.org/release/Blender5.0/$BLENDER.tar.xz | tar -xJ
+
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6 libgl1 libegl1
+
+      - name: Run tests
+        run: ./$BLENDER/blender -b --factory-startup --python-exit-code 1 --python tests/run_tests.py
