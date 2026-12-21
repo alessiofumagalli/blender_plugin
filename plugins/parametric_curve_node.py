@@ -142,7 +142,8 @@ def to_rpn(expr):
                                 out.append(stack.pop())
                             else:
                                 break
-                        elif top[0] == "UNARY":
+                        elif top[0] == "UNARY" and txt != "^":
+                            # -a^b = -(a^b), but -a+b = (-a)+b
                             out.append(stack.pop())
                         else:
                             break

@@ -114,11 +114,47 @@ def build_vector_arrow_group():
     links.new(n_in.outputs["Start"], n_end.inputs[0])
     links.new(n_in.outputs["Vector"], n_end.inputs[1])
 
-    # Curve Line
+    # Head height = min(scale_pos * 6, |Vector|), so the head never passes Start
+    n_head_h = nodes.new("ShaderNodeMath")
+    n_head_h.operation = "MULTIPLY"
+    n_head_h.location = (-950, -250)
+    n_head_h.inputs[1].default_value = 6.0
+    links.new(n_scale_pos.outputs[0], n_head_h.inputs[0])
+
+    n_len = nodes.new("ShaderNodeVectorMath")
+    n_len.operation = "LENGTH"
+    n_len.location = (-950, -400)
+    links.new(n_in.outputs["Vector"], n_len.inputs[0])
+
+    n_head_len = nodes.new("ShaderNodeMath")
+    n_head_len.operation = "MINIMUM"
+    n_head_len.location = (-750, -300)
+    links.new(n_head_h.outputs[0], n_head_len.inputs[0])
+    links.new(n_len.outputs["Value"], n_head_len.inputs[1])
+
+    # Head base = End - head_len * normalize(Vector): the tip lands on End
+    n_dir = nodes.new("ShaderNodeVectorMath")
+    n_dir.operation = "NORMALIZE"
+    n_dir.location = (-750, -450)
+    links.new(n_in.outputs["Vector"], n_dir.inputs[0])
+
+    n_back = nodes.new("ShaderNodeVectorMath")
+    n_back.operation = "SCALE"
+    n_back.location = (-550, -400)
+    links.new(n_dir.outputs[0], n_back.inputs[0])
+    links.new(n_head_len.outputs[0], n_back.inputs["Scale"])
+
+    n_base = nodes.new("ShaderNodeVectorMath")
+    n_base.operation = "SUBTRACT"
+    n_base.location = (-550, 0)
+    links.new(n_end.outputs[0], n_base.inputs[0])
+    links.new(n_back.outputs[0], n_base.inputs[1])
+
+    # Curve Line (shaft from Start to the head base)
     n_curve = nodes.new("GeometryNodeCurvePrimitiveLine")
     n_curve.location = (-500, 200)
     links.new(n_in.outputs["Start"], n_curve.inputs["Start"])
-    links.new(n_end.outputs[0], n_curve.inputs["End"])
+    links.new(n_base.outputs[0], n_curve.inputs["End"])
 
     # Resample Curve
     n_resample = nodes.new("GeometryNodeResampleCurve")
@@ -173,11 +209,11 @@ def build_vector_arrow_group():
     n_point.inputs["Count"].default_value = 1
     n_point.inputs["Offset"].default_value = (0.0, 0.0, 0.0)
 
-    # Place that point at End
+    # Place that point at the head base
     n_set_pos = nodes.new("GeometryNodeSetPosition")
     n_set_pos.location = (100, -250)
     links.new(n_point.outputs["Mesh"], n_set_pos.inputs["Geometry"])
-    links.new(n_end.outputs[0], n_set_pos.inputs["Position"])
+    links.new(n_base.outputs[0], n_set_pos.inputs["Position"])
 
     # Cone mesh for the head
     n_cone = nodes.new("GeometryNodeMeshCone")
@@ -193,13 +229,7 @@ def build_vector_arrow_group():
     links.new(n_scale_pos.outputs[0], n_head_base.inputs[0])
     links.new(n_head_base.outputs[0], n_cone.inputs["Radius Bottom"])
 
-    # Head height = scale_pos * 6.0
-    n_head_h = nodes.new("ShaderNodeMath")
-    n_head_h.operation = "MULTIPLY"
-    n_head_h.location = (500, -200)
-    n_head_h.inputs[1].default_value = 6.0
-    links.new(n_scale_pos.outputs[0], n_head_h.inputs[0])
-    links.new(n_head_h.outputs[0], n_cone.inputs["Depth"])
+    links.new(n_head_len.outputs[0], n_cone.inputs["Depth"])
 
     # Instance cone on end point
     n_instance = nodes.new("GeometryNodeInstanceOnPoints")

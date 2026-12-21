@@ -1,7 +1,12 @@
 """Geometric checks of every node against the formulas of the course."""
 import math
 import random
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+import bpy
 
 from mathutils import Matrix, Vector
 
@@ -213,13 +218,66 @@ class TestPlane(unittest.TestCase):
 
 class TestVectorArrow(unittest.TestCase):
     def test_arrow_spans_start_to_start_plus_vector(self):
-        """The arrow must start at Start and its tip must be exactly at Start + Vector."""
+        """The arrow must start at Start and its tip must be exactly at Start + Vector, also for short vectors."""
+        for vector in (Vector((0, 2, 2)), Vector((0.2, 0, 0.2))):
+            with self.subTest(vector=vector):
+                obj, tree, join = new_tree()
+                node = group_node(tree, MODS["vector_arrow_node"].build_vector_arrow_group())
+                start = Vector((1, 1, 0))
+                node.inputs["Start"].default_value = start
+                node.inputs["Vector"].default_value = vector
+                tree.links.new(node.outputs[0], join.inputs[0])
+                along = [(g - start).dot(vector.normalized()) for g in evaluate(obj)["mesh"]["position"]]
+                self.assertAlmostEqual(min(along), 0.0, delta=1e-3, msg="arrow does not start at Start")
+                self.assertAlmostEqual(max(along), vector.length, delta=1e-3, msg="arrow tip is not at Start + Vector")
+
+
+class _Layout:
+    """Stand-in for UILayout: accepts every call and records labels."""
+
+    def __init__(self):
+        self.labels = []
+
+    def label(self, text="", **_):
+        self.labels.append(text)
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self
+
+
+class TestParametricSurfaceLegacy(unittest.TestCase):
+    """Nodes saved by v1.0.x keep the expressions as node custom properties and have no settings record."""
+
+    EXPRS = ("u", "v", "u*v")
+
+    def legacy_tree(self):
+        ps = MODS["parametric_surface_node"]
         obj, tree, join = new_tree()
-        node = group_node(tree, MODS["vector_arrow_node"].build_vector_arrow_group())
-        start, vector = Vector((1, 1, 0)), Vector((0, 2, 2))
-        node.inputs["Start"].default_value = start
-        node.inputs["Vector"].default_value = vector
+        node = group_node(tree, ps.build_group_from_expressions(*self.EXPRS))
+        node["x_expr"], node["y_expr"], node["z_expr"] = self.EXPRS
         tree.links.new(node.outputs[0], join.inputs[0])
-        along = [(g - start).dot(vector.normalized()) for g in evaluate(obj)["mesh"]["position"]]
-        self.assertAlmostEqual(min(along), 0.0, delta=1e-3, msg="arrow does not start at Start")
-        self.assertAlmostEqual(max(along), vector.length, delta=1e-3, msg="arrow tip is not at Start + Vector")
+        tree.nodes.active = node
+        return tree, node
+
+    def test_panel_draw_does_not_write(self):
+        ps = MODS["parametric_surface_node"]
+        tree, node = self.legacy_tree()
+        records = getattr(tree, ps.SETTINGS_COLLECTION)
+        self.assertEqual(len(records), 0)
+        layout = _Layout()
+        context = SimpleNamespace(space_data=SimpleNamespace(edit_tree=tree), active_node=node)
+        ps.NODE_PT_parametric_surface.draw(SimpleNamespace(layout=layout), context)
+        self.assertEqual(len(records), 0, "draw() created a settings record (forbidden in Blender UI drawing)")
+        self.assertIn(f"z(u,v) = {self.EXPRS[2]}", layout.labels)
+
+    def test_migrated_on_load(self):
+        ps = MODS["parametric_surface_node"]
+        tree, node = self.legacy_tree()
+        tree_name, node_name = tree.name, node.name
+        path = Path(tempfile.mkdtemp()) / "legacy.blend"
+        bpy.ops.wm.save_as_mainfile(filepath=str(path))
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        records = getattr(bpy.data.node_groups[tree_name], ps.SETTINGS_COLLECTION)
+        record = next((r for r in records if r.node_name == node_name), None)
+        self.assertIsNotNone(record, "no settings record after loading a legacy file")
+        self.assertEqual((record.x_expr, record.y_expr, record.z_expr), self.EXPRS)

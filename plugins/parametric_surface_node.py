@@ -257,7 +257,8 @@ def to_rpn(expr):
                                 out.append(stack.pop())
                             else:
                                 break
-                        elif top[0] == "UNARY":
+                        elif top[0] == "UNARY" and txt != "^":
+                            # -a^b = -(a^b), but -a+b = (-a)+b
                             out.append(stack.pop())
                         else:
                             break
@@ -651,20 +652,37 @@ class NODE_PT_parametric_surface(bpy.types.Panel):
         if tree is None or node is None:
             return
 
-        settings = get_surface_settings(tree, node, create=True)
+        # draw() must not write to ID data (Blender raises), so never create here.
+        settings = get_surface_settings(tree, node, create=False)
         if settings is None:
-            layout.label(text="Settings unavailable", icon="ERROR")
-            return
-
-        col = layout.column(align=True)
-        col.prop(settings, "x_expr", text="x(u,v)")
-        col.prop(settings, "y_expr", text="y(u,v)")
-        col.prop(settings, "z_expr", text="z(u,v)")
+            # Node from v1.0.x without a settings record: Build Surface migrates it.
+            col = layout.column(align=True)
+            for axis in "xyz":
+                col.label(text=f"{axis}(u,v) = {node.get(axis + '_expr', '?')}")
+            layout.label(text="Press Build Surface to edit", icon="INFO")
+        else:
+            col = layout.column(align=True)
+            col.prop(settings, "x_expr", text="x(u,v)")
+            col.prop(settings, "y_expr", text="y(u,v)")
+            col.prop(settings, "z_expr", text="z(u,v)")
         layout.separator()
 
         op = layout.operator("node.build_parametric_surface_gn", icon="FILE_REFRESH")
         op.parent_tree_name = tree.name
         op.node_name = node.name
+
+
+@bpy.app.handlers.persistent
+def migrate_legacy_nodes(_dummy=None):
+    """Create the settings record of every Parametric Surface node saved by v1.0.x."""
+    for tree in bpy.data.node_groups:
+        if getattr(tree, SETTINGS_COLLECTION, None) is None:
+            continue
+        for node in tree.nodes:
+            if is_parametric_surface_node(node) and get_surface_settings(tree, node, create=False) is None:
+                item = get_surface_settings(tree, node, create=True)
+                print(f"[Parametric Surface] migrated {tree.name!r}/{node.name!r}: "
+                      f"({item.x_expr}, {item.y_expr}, {item.z_expr})")
 
 
 # ---------------------------------------
@@ -700,9 +718,13 @@ def register():
     )
 
     bpy.types.NODE_MT_add.append(menu_func)
+    bpy.app.handlers.load_post.append(migrate_legacy_nodes)
 
 
 def unregister():
+    if migrate_legacy_nodes in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(migrate_legacy_nodes)
+
     try:
         bpy.types.NODE_MT_add.remove(menu_func)
     except Exception:
